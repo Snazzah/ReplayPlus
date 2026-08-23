@@ -12,17 +12,20 @@ var char_options = {} # map names to indexes
 
 func _ready():
 	var replay_window = get_parent().get_node("UILayer/ReplayWindow")
-	
-	get_parent().get_node("UILayer/MainMenu/ButtonContainer/ReplayButton").connect("pressed", self, "_on_view_replays", [], CONNECT_DEFERRED)
-	replay_window.get_node("VBoxContainer/HBoxContainer/ShowAutosavedReplays").connect("pressed", self, "_on_view_replays", [], CONNECT_DEFERRED)
-	
-	search_bar = LineEdit.new()
-	search_bar.name = "ReplayPlusSearchBar"
-	search_bar.placeholder_text = "Search replays..."
-	search_bar.caret_blink = true
-	search_bar.caret_blink_speed = 0.5
-	search_bar.clear_button_enabled = true
-	search_bar.connect("text_changed", self, "_on_search_update")
+
+	if _uses_legacy_replay_ui():
+		search_bar = LineEdit.new()
+		search_bar.name = "ReplayPlusSearchBar"
+		search_bar.placeholder_text = "Search replays..."
+		search_bar.caret_blink = true
+		search_bar.caret_blink_speed = 0.5
+		search_bar.clear_button_enabled = true
+		search_bar.connect("text_changed", self, "_on_search_update")
+
+		get_parent().get_node("UILayer/MainMenu/ButtonContainer/ReplayButton").connect("pressed", self, "_on_view_replays", [], CONNECT_DEFERRED)
+		replay_window.get_node("VBoxContainer/HBoxContainer/ShowAutosavedReplays").connect("pressed", self, "_on_view_replays", [], CONNECT_DEFERRED)
+
+		replay_window.get_node("VBoxContainer").add_child(search_bar)
 	
 	char_dropdown = OptionButton.new()
 	char_dropdown.name = "ReplayPlusCharacterFilter"
@@ -30,11 +33,34 @@ func _ready():
 	char_dropdown.size_flags_horizontal = Button.SIZE_EXPAND_FILL
 	char_dropdown.add_item("All Characters")
 	char_dropdown.connect("item_selected", self, "_on_item_selected")
-	
-	replay_window.get_node("VBoxContainer").add_child(search_bar)
+
 	replay_window.get_node("VBoxContainer/HBoxContainer").add_child_below_node(replay_window.get_node("VBoxContainer/HBoxContainer/ShowAutosavedReplays"), char_dropdown, true)
-	
+	get_parent().get_node("UILayer/MainMenu/ButtonContainer/ReplayButton").connect("pressed", self, "_replayplus_load_chars", [], CONNECT_DEFERRED)
+
 	name = "ReplayPlusReader"
+
+func _replayplus_load_chars():
+	var available_characters = Global.name_paths.keys()
+	if Network.get("css_instance"):
+		available_characters.append_array(Network.css_instance.name_to_index.keys())
+	char_dropdown.clear()
+	char_dropdown.add_item("All Characters")
+	char_dropdown.add_separator()
+	var index = 2
+	for character in available_characters:
+		var clean_char_name = _format_character_name(character, false)
+		if !char_options.keys().has(clean_char_name):
+			char_dropdown.add_item(clean_char_name)
+			char_options[index] = clean_char_name
+			index += 1
+
+func _uses_legacy_replay_ui():
+	var version_parts = Global.VERSION.split("-")[0].split(".")
+	if version_parts.size() < 2:
+		return true
+	var major = int(version_parts[0])
+	var minor = int(version_parts[1])
+	return major < 1 or (major == 1 and minor < 10)
 
 func _format_character_name(char_name: String, with_hash = true):
 	# Fix modded character names
@@ -49,7 +75,7 @@ func _format_character_name(char_name: String, with_hash = true):
 	return char_name
 
 func _on_item_selected(item: int):
-	_on_search_update(search_bar.text)
+	_on_search_update(search_bar.text if is_instance_valid(search_bar) else "")
 
 func _on_search_update(query: String):
 	if query == "":
@@ -72,23 +98,11 @@ func _on_search_update(query: String):
 				replay.visible = false
 
 func compat_icons_enabled():
-	return !is_instance_valid(mod_options) or mod_options.get_setting("ReplayPlus", "compat_icons")
+	return _uses_legacy_replay_ui() and (!is_instance_valid(mod_options) or mod_options.get_setting("ReplayPlus", "compat_icons"))
 
 func _on_view_replays():
-	var available_characters = Global.name_paths.keys()
-	if Network.get("css_instance"):
-		available_characters.append_array(Network.css_instance.name_to_index.keys())
-	char_dropdown.clear()
-	char_dropdown.add_item("All Characters")
-	char_dropdown.add_separator()
-	var index = 2
-	for character in available_characters:
-		var clean_char_name = _format_character_name(character, false)
-		if !char_options.keys().has(clean_char_name):
-			char_dropdown.add_item(clean_char_name)
-			char_options[index] = clean_char_name
-			index += 1
 	if compat_icons_enabled():
+		var available_characters = _get_available_characters()
 		for replay in replay_container.get_children():
 			var match_data = ReplayManager.load_replay(replay.path)
 			if not ("version" in match_data): continue
@@ -121,5 +135,5 @@ func _on_view_replays():
 				texture_rect.texture = replay_warn_texture
 				texture_rect.hint_tooltip = "This replay is using a different version than the current one.\nYou may have desyncronization issues when playing this replay."
 	
-	if search_bar.text != "":
+	if is_instance_valid(search_bar) and search_bar.text != "":
 		_on_search_update(search_bar.text)
