@@ -102,7 +102,7 @@ func compat_icons_enabled():
 
 func _on_view_replays():
 	if compat_icons_enabled():
-		var available_characters = _get_available_characters()
+		var available_characters = _replayplus_load_chars()
 		for replay in replay_container.get_children():
 			var match_data = ReplayManager.load_replay(replay.path)
 			if not ("version" in match_data): continue
